@@ -1,6 +1,6 @@
 module github.com/dsh2dsh/goxpp/v2
 
-go 1.26
+go 1.27
 
 require github.com/stretchr/testify v1.12.1
 
