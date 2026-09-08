@@ -1,15 +1,15 @@
-package xpp_test
+package xpp
 
 import (
 	"bytes"
 	"io"
+	"net/url"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	xpp "github.com/dsh2dsh/goxpp/v2"
 )
 
 func BenchmarkNextTag(b *testing.B) {
@@ -31,10 +31,10 @@ func BenchmarkNextTag(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for _, tt := range tests {
-			p := xpp.NewXMLPullParser(bytes.NewReader(tt.feed), false, nil)
+			p := NewXMLPullParser(bytes.NewReader(tt.feed), false, nil)
 			for {
 				event, err := p.NextTag()
-				if err != nil || event == xpp.EndDocument {
+				if err != nil || event == EndDocument {
 					break
 				}
 			}
@@ -44,21 +44,21 @@ func BenchmarkNextTag(b *testing.B) {
 
 func TestEventName(t *testing.T) {
 	eventNameTests := []struct {
-		event    xpp.XMLEventType
+		event    XMLEventType
 		expected string
 	}{
-		{xpp.StartTag, "StartTag"},
-		{xpp.EndTag, "EndTag"},
-		{xpp.StartDocument, "StartDocument"},
-		{xpp.EndDocument, "EndDocument"},
-		{xpp.ProcessingInstruction, "ProcessingInstruction"},
-		{xpp.Directive, "Directive"},
-		{xpp.Comment, "Comment"},
-		{xpp.Text, "Text"},
-		{xpp.IgnorableWhitespace, "IgnorableWhitespace"},
+		{StartTag, "StartTag"},
+		{EndTag, "EndTag"},
+		{StartDocument, "StartDocument"},
+		{EndDocument, "EndDocument"},
+		{ProcessingInstruction, "ProcessingInstruction"},
+		{Directive, "Directive"},
+		{Comment, "Comment"},
+		{Text, "Text"},
+		{IgnorableWhitespace, "IgnorableWhitespace"},
 	}
 
-	p := xpp.XMLPullParser{}
+	p := XMLPullParser{}
 	for _, test := range eventNameTests {
 		actual := p.EventName(test.event)
 		assert.Equal(t, test.expected, actual, "Expect event name %s did not match actual event name %s.\n", test.expected, actual)
@@ -70,7 +70,7 @@ func TestSpaceStackSelfClosingTag(t *testing.T) {
 		return input, nil
 	}
 	r := bytes.NewBufferString(`<a:y xmlns:a="z"/><x>foo</x>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	p := NewXMLPullParser(r, false, crReader)
 	toNextStart(t, p)
 	assert.Equal(t, map[string]string{"z": "a"}, p.Spaces)
 	toNextStart(t, p)
@@ -82,7 +82,7 @@ func TestSpaceStackNestedTag(t *testing.T) {
 		return input, nil
 	}
 	r := bytes.NewBufferString(`<y xmlns:a="z"><a:x>foo</a:x></y><w></w>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	p := NewXMLPullParser(r, false, crReader)
 	toNextStart(t, p)
 	assert.Equal(t, map[string]string{"z": "a"}, p.Spaces)
 	toNextStart(t, p)
@@ -96,7 +96,7 @@ func TestDecodeElementDepth(t *testing.T) {
 		return input, nil
 	}
 	r := bytes.NewBufferString(`<root><d2>foo</d2><d2>bar</d2></root>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	p := NewXMLPullParser(r, false, crReader)
 
 	type v struct{}
 
@@ -126,7 +126,7 @@ func TestDecodeElementNamespaceStack(t *testing.T) {
 	// The first <d2> declares its own namespace (b:w). After decoding it, that
 	// scope must be popped so the parser is back to root's namespaces.
 	r := bytes.NewBufferString(`<root xmlns:a="z"><d2 xmlns:b="w">foo</d2><d2>bar</d2></root>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	p := NewXMLPullParser(r, false, crReader)
 
 	p.NextTag() // root
 	assert.Equal(t, map[string]string{"z": "a"}, p.Spaces)
@@ -146,12 +146,39 @@ func TestDecodeElementNamespaceStack(t *testing.T) {
 	assert.Equal(t, map[string]string{"z": "a"}, p.Spaces)
 }
 
+func Test_xmlBaseResolve(t *testing.T) {
+	tests := []struct {
+		base string
+		ref  string
+		want string
+	}{
+		{"http://example.com/a/b", "x", "http://example.com/a/x"},
+		{"http://example.com/a/b/", "x", "http://example.com/a/b/x"},
+		{"http://example.com/a/b?old=1", "?new=2", "http://example.com/a/b?new=2"},
+		{"http://example.com/a/b?old=1", "#part", "http://example.com/a/b?old=1#part"},
+		{"http://example.com/a/b", "", "http://example.com/a/b"},
+	}
+
+	for i, tt := range tests {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			base, err := url.Parse(tt.base)
+			require.NoError(t, err)
+			require.NotNil(t, base)
+
+			got, err := xmlBaseResolve(base, tt.ref)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			assert.Equal(t, tt.want, got.String())
+		})
+	}
+}
+
 func TestXMLBase(t *testing.T) {
 	crReader := func(charset string, input io.Reader) (io.Reader, error) {
 		return input, nil
 	}
-	r := bytes.NewBufferString(`<root xml:base="https://example.org/path/"><d2 xml:base="relative">foo</d2><d2 xml:base="/absolute">bar</d2><d2>baz</d2></root>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	r := bytes.NewBufferString(`<root xml:base="https://example.org/path/"><d2 xml:base="relative/">foo</d2><d2 xml:base="/absolute">bar</d2><d2>baz</d2></root>`)
+	p := NewXMLPullParser(r, false, crReader)
 
 	type v struct{}
 
@@ -163,7 +190,7 @@ func TestXMLBase(t *testing.T) {
 	// decode first <d2>
 	p.NextTag()
 	assert.Equal(t, "d2", p.Name)
-	assert.Equal(t, "https://example.org/path/relative", p.BaseStack.Top().String())
+	assert.Equal(t, "https://example.org/path/relative/", p.BaseStack.Top().String())
 
 	resolved, err := p.XmlBaseResolveUrl("test")
 	require.NoError(t, err)
@@ -187,8 +214,8 @@ func TestXmlBaseResolveUrlDoesNotMutateBase(t *testing.T) {
 		return input, nil
 	}
 
-	r := bytes.NewBufferString(`<root xml:base="https://example.org/a/b"><d/></root>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	r := bytes.NewBufferString(`<root xml:base="https://example.org/a/b/"><d/></root>`)
+	p := NewXMLPullParser(r, false, crReader)
 
 	p.NextTag() // root, base is https://example.org/a/b
 	before := p.BaseStack.Top().String()
@@ -209,7 +236,7 @@ func TestXmlBaseSurvivesContainerClose(t *testing.T) {
 	// <child> has no xml:base of its own; closing it must not discard the root's
 	// base for the following <after>.
 	r := bytes.NewBufferString(`<root xml:base="http://example.org/a/"><child></child><after></after></root>`)
-	p := xpp.NewXMLPullParser(r, false, crReader)
+	p := NewXMLPullParser(r, false, crReader)
 
 	p.NextTag() // <root>
 	p.NextTag() // <child>
@@ -223,14 +250,14 @@ func TestXmlBaseSurvivesContainerClose(t *testing.T) {
 	assert.Equal(t, "http://example.org/a/rel", got.String())
 }
 
-func toNextStart(t *testing.T, p *xpp.XMLPullParser) {
+func toNextStart(t *testing.T, p *XMLPullParser) {
 	for {
 		tok, err := p.NextToken()
 		if err != nil {
 			t.Error(err)
 			t.FailNow()
 		}
-		if tok == xpp.StartTag {
+		if tok == StartTag {
 			break
 		}
 	}
@@ -271,7 +298,7 @@ func TestNextText(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := xpp.NewXMLPullParser(bytes.NewBufferString(tt.input), true, nil)
+			p := NewXMLPullParser(bytes.NewBufferString(tt.input), true, nil)
 
 			// Move to first start tag
 			_, err := p.NextTag()
@@ -328,7 +355,7 @@ func TestSkip(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := xpp.NewXMLPullParser(bytes.NewBufferString(tt.input), true, nil)
+			p := NewXMLPullParser(bytes.NewBufferString(tt.input), true, nil)
 
 			// Move to root
 			_, err := p.NextTag()
@@ -358,39 +385,39 @@ func TestSpecialCases(t *testing.T) {
 	tests := []struct {
 		name          string
 		input         string
-		expectedTypes []xpp.XMLEventType
+		expectedTypes []XMLEventType
 	}{
 		{
 			name:  "processing instruction",
 			input: `<?target data?><root/>`,
-			expectedTypes: []xpp.XMLEventType{
-				xpp.ProcessingInstruction,
-				xpp.StartTag,
-				xpp.EndTag,
-				xpp.EndDocument,
+			expectedTypes: []XMLEventType{
+				ProcessingInstruction,
+				StartTag,
+				EndTag,
+				EndDocument,
 			},
 		},
 		{
 			name:  "comments",
 			input: `<!-- comment --><root/>`,
-			expectedTypes: []xpp.XMLEventType{
-				xpp.Comment,
-				xpp.StartTag,
-				xpp.EndTag,
-				xpp.EndDocument,
+			expectedTypes: []XMLEventType{
+				Comment,
+				StartTag,
+				EndTag,
+				EndDocument,
 			},
 		},
 		{
 			name:  "mixed content",
 			input: `<root>text<child/>text</root>`,
-			expectedTypes: []xpp.XMLEventType{
-				xpp.StartTag,
-				xpp.Text,
-				xpp.StartTag,
-				xpp.EndTag,
-				xpp.Text,
-				xpp.EndTag,
-				xpp.EndDocument,
+			expectedTypes: []XMLEventType{
+				StartTag,
+				Text,
+				StartTag,
+				EndTag,
+				Text,
+				EndTag,
+				EndDocument,
 			},
 		},
 	}
@@ -398,9 +425,9 @@ func TestSpecialCases(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Logf("Starting test case: %s with input: %s", tt.name, tt.input)
-			p := xpp.NewXMLPullParser(bytes.NewBufferString(tt.input), true, nil)
+			p := NewXMLPullParser(bytes.NewBufferString(tt.input), true, nil)
 
-			var events []xpp.XMLEventType
+			var events []XMLEventType
 			for {
 				event, err := p.NextToken()
 				if err != nil {
@@ -410,7 +437,7 @@ func TestSpecialCases(t *testing.T) {
 				t.Logf("Event: %s (Name: %s, Text: %q)", p.EventName(event), p.Name, p.Text())
 
 				// Stop when we reach EndDocument
-				if event == xpp.EndDocument {
+				if event == EndDocument {
 					break
 				}
 			}
@@ -424,19 +451,19 @@ func TestSpecialCases(t *testing.T) {
 // end tags (issue #29).
 func TestEndTagSpacePopulated(t *testing.T) {
 	doc := `<a:x xmlns:a="http://ns">v</a:x>`
-	p := xpp.NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
+	p := NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
 
 	for {
 		tok, err := p.NextToken()
 		require.NoError(t, err)
-		require.NotEqual(t, xpp.EndDocument, "no end tag seen")
-		if tok == xpp.EndTag {
+		require.NotEqual(t, EndDocument, "no end tag seen")
+		if tok == EndTag {
 			break
 		}
 	}
 
 	assert.Equal(t, "http://ns", p.Space, "Space on EndTag")
-	require.NoError(t, p.ExpectAll(xpp.EndTag, "http://ns", "x"),
+	require.NoError(t, p.ExpectAll(EndTag, "http://ns", "x"),
 		"ExpectAll on end tag")
 }
 
@@ -444,12 +471,12 @@ func TestEndTagSpacePopulated(t *testing.T) {
 // element's namespace too.
 func TestDecodeElementEndTagSpace(t *testing.T) {
 	doc := `<root xmlns:a="http://ns"><a:x><n>1</n></a:x></root>`
-	p := xpp.NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
+	p := NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
 
 	for {
 		tok, err := p.NextToken()
 		require.NoError(t, err)
-		if tok == xpp.StartTag && p.Name == "x" {
+		if tok == StartTag && p.Name == "x" {
 			break
 		}
 	}
@@ -458,7 +485,7 @@ func TestDecodeElementEndTagSpace(t *testing.T) {
 		N int `xml:"n"`
 	}
 	require.NoError(t, p.DecodeElement(&v), "DecodeElement")
-	require.NoError(t, p.ExpectAll(xpp.EndTag, "http://ns", "x"),
+	require.NoError(t, p.ExpectAll(EndTag, "http://ns", "x"),
 		"ExpectAll on synthetic end tag")
 }
 
@@ -466,7 +493,7 @@ func TestDecodeElementEndTagSpace(t *testing.T) {
 // the same local name (issue #31).
 func TestAttributePrefersUnNamespaced(t *testing.T) {
 	doc := `<root xmlns:o="http://other" o:href="WRONG" href="right"/>`
-	p := xpp.NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
+	p := NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
 
 	_, err := p.NextTag()
 	require.NoError(t, err)
@@ -476,7 +503,7 @@ func TestAttributePrefersUnNamespaced(t *testing.T) {
 // When only a namespaced attribute exists it is still returned by local name.
 func TestAttributeNamespacedFallback(t *testing.T) {
 	doc := `<root xmlns:o="http://other" o:href="only"/>`
-	p := xpp.NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
+	p := NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
 
 	_, err := p.NextTag()
 	require.NoError(t, err)
@@ -485,7 +512,7 @@ func TestAttributeNamespacedFallback(t *testing.T) {
 
 func TestAttributeNS(t *testing.T) {
 	doc := `<root xmlns:o="http://other" href="WRONG" o:href="right"/>`
-	p := xpp.NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
+	p := NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
 
 	_, err := p.NextTag()
 	require.NoError(t, err)

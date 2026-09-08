@@ -369,7 +369,7 @@ func (p *XMLPullParser) EventType(t xml.Token) XMLEventType {
 
 // resolve the given string as a URL relative to current xml:base
 func (p *XMLPullParser) XmlBaseResolveUrl(u string) (*url.URL, error) {
-	return p.xmlBaseResolve(p.BaseStack.Top(), u)
+	return xmlBaseResolve(p.BaseStack.Top(), u)
 }
 
 // XmlBaseResolver returns func, which resolves given string as an URL, relative
@@ -377,10 +377,10 @@ func (p *XMLPullParser) XmlBaseResolveUrl(u string) (*url.URL, error) {
 // changed.
 func (p *XMLPullParser) XmlBaseResolver() func(string) (*url.URL, error) {
 	top := p.BaseStack.Top()
-	return func(u string) (*url.URL, error) { return p.xmlBaseResolve(top, u) }
+	return func(u string) (*url.URL, error) { return xmlBaseResolve(top, u) }
 }
 
-func (p *XMLPullParser) xmlBaseResolve(top *url.URL, u string,
+func xmlBaseResolve(top *url.URL, u string,
 ) (*url.URL, error) {
 	if top == nil {
 		return nil, nil
@@ -389,19 +389,6 @@ func (p *XMLPullParser) xmlBaseResolve(top *url.URL, u string,
 	relURL, err := url.Parse(u)
 	if err != nil {
 		return nil, fmt.Errorf("goxpp: %w", err)
-	}
-
-	var top2 url.URL
-	if top.Path != "" && u != "" && top.Path[len(top.Path)-1] != '/' {
-		// Work on a copy: top is the live base held on the stack, so appending "/"
-		// to it would rewrite the base for every sibling resolved after the first
-		// relative URL in this scope.
-		top2 = *top
-
-		// There's no reason someone would use a path in xml:base if they
-		// didn't mean for it to be a directory
-		top2.Path += "/"
-		top = &top2
 	}
 	return top.ResolveReference(relURL), nil
 }
