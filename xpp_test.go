@@ -2,6 +2,7 @@ package xpp
 
 import (
 	"bytes"
+	"encoding/xml"
 	"io"
 	"net/url"
 	"os"
@@ -321,6 +322,7 @@ func TestSkip(t *testing.T) {
 		name    string
 		input   string
 		wantErr bool
+		errorAs any
 	}{
 		{
 			name: "skip simple element",
@@ -328,7 +330,6 @@ func TestSkip(t *testing.T) {
 						<skip>content to skip</skip>
 						<keep>content to keep</keep>
 					</root>`,
-			wantErr: false,
 		},
 		{
 			name: "skip nested elements",
@@ -339,7 +340,6 @@ func TestSkip(t *testing.T) {
 						</skip>
 						<keep>content to keep</keep>
 					</root>`,
-			wantErr: false,
 		},
 		{
 			name: "skip with attributes",
@@ -349,7 +349,12 @@ func TestSkip(t *testing.T) {
 						</skip>
 						<keep>content to keep</keep>
 					</root>`,
-			wantErr: false,
+		},
+		{
+			name:    "skip truncated",
+			input:   `<root><skipme><deep>`,
+			wantErr: true,
+			errorAs: new(xml.SyntaxError),
 		},
 	}
 
@@ -367,8 +372,14 @@ func TestSkip(t *testing.T) {
 
 			// Skip the element
 			err = p.Skip()
-			if tt.wantErr {
-				assert.Error(t, err)
+			switch {
+			case tt.errorAs != nil:
+				t.Log(err)
+				require.ErrorAs(t, err, &tt.errorAs)
+				return
+			case tt.wantErr:
+				t.Log(err)
+				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)

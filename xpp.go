@@ -230,29 +230,33 @@ func (p *XMLPullParser) Text() string {
 	return ""
 }
 
-// Skip consumes tokens until the end tag matching the element the parser is
-// currently positioned on. It is iterative (a depth counter rather than
-// recursion) so deeply nested input can't overflow the goroutine stack, and it
-// bails on EndDocument instead of looping forever on a truncated stream.
+// Skip requires the parser to be on a StartTag and consumes tokens through the
+// matching end tag without allocating per-token state for skipped descendants.
+// On success the cursor is left on the skipped element's EndTag.
 func (p *XMLPullParser) Skip() error {
-	var depth int
-	for {
-		tok, err := p.NextToken()
-		if err != nil {
-			return err
-		}
-		switch tok {
-		case StartTag:
-			depth++
-		case EndTag:
-			if depth == 0 {
-				return nil
-			}
-			depth--
-		case EndDocument:
-			return errors.New("unexpected end of document while skipping element")
-		}
+	if p.Event != StartTag {
+		return p.ExpectAll(StartTag, "*", "*")
 	}
+
+	startToken := p.token.(xml.StartElement)
+	p.resetTokenState()
+
+	if err := p.decoder.Skip(); err != nil {
+		if errors.Is(err, io.EOF) {
+			// XML decoder returns the EOF as an error but we want to return it as a
+			// valid EndDocument token instead.
+			p.token = nil
+			p.Event = EndDocument
+			return fmt.Errorf("goxpp: document ended while skipping element: %w",
+				io.ErrUnexpectedEOF)
+		}
+		return fmt.Errorf("goxpp: %w", err)
+	}
+
+	p.token = xml.EndElement{Name: startToken.Name}
+	p.processToken(p.token)
+	p.Event = EndTag
+	return nil
 }
 
 func (p *XMLPullParser) Attribute(name string) string {
