@@ -431,19 +431,29 @@ func (p *XMLPullParser) resetTokenState() {
 }
 
 func (p *XMLPullParser) trackNamespaces(t xml.StartElement) {
-	newSpace := make(map[string]string, len(p.Spaces))
-	maps.Copy(newSpace, p.Spaces)
+	var newSpace map[string]string
+	setSpace := func(space, value string) {
+		if newSpace == nil {
+			newSpace = make(map[string]string, len(p.Spaces))
+			maps.Copy(newSpace, p.Spaces)
+		}
+		newSpace[space] = value
+	}
+
 	for _, attr := range t.Attr {
 		if attr.Name.Space == xmlnsPrefix {
 			space := strings.TrimSpace(attr.Value)
-			newSpace[space] = strings.TrimSpace(strings.ToLower(attr.Name.Local))
+			setSpace(space, strings.ToLower(strings.TrimSpace(attr.Name.Local)))
 		} else if attr.Name.Local == xmlnsPrefix {
 			space := strings.TrimSpace(attr.Value)
-			newSpace[space] = ""
+			setSpace(space, "")
 		}
 	}
-	p.Spaces = newSpace
-	p.SpacesStack = append(p.SpacesStack, newSpace)
+
+	if newSpace != nil {
+		p.Spaces = newSpace
+	}
+	p.SpacesStack = append(p.SpacesStack, p.Spaces)
 }
 
 // returns the popped base URL
