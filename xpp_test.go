@@ -530,3 +530,16 @@ func TestAttributeNS(t *testing.T) {
 	assert.Equal(t, "right", p.AttributeNS("href", "http://other"),
 		"Attribute(href)")
 }
+
+func TestBaseURLWhitespace(t *testing.T) {
+	doc := `<root xml:base="  http://example.org/dir/  "><child/></root>`
+	p := NewXMLPullParser(bytes.NewReader([]byte(doc)), false, nil)
+
+	_, err := p.NextTag() // <root>
+	require.NoError(t, err)
+	require.NotNil(t, p.BaseStack.Top())
+
+	resolved, err := p.XmlBaseResolveUrl("x")
+	require.NoError(t, err)
+	assert.Equal(t, "http://example.org/dir/x", resolved.String())
+}

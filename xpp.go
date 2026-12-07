@@ -460,7 +460,7 @@ func (p *XMLPullParser) pushBase() error {
 		return nil
 	}
 
-	newURL, err := url.Parse(base)
+	newURL, err := url.Parse(strings.TrimSpace(base))
 	if err != nil {
 		return fmt.Errorf("goxpp: %w", err)
 	}
